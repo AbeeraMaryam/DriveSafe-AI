@@ -1,4 +1,3 @@
-
 import streamlit as st
 import cv2
 import mediapipe as mp
@@ -9,29 +8,20 @@ import time
 import threading
 from pathlib import Path
 from datetime import datetime
-
 try:
     import winsound
 except ImportError:
     winsound = None
-
-
-# ---------------- CONFIGURATION ----------------
-
 BASE_DIR = Path(__file__).parent
 VIDEO_DIR = BASE_DIR / "videos"
 MODEL_PATH = BASE_DIR / "assets" / "face_landmarker.task"
-
 VIDEO_DIR.mkdir(exist_ok=True)
-
 EYE_THRESHOLD = 0.20
 DROWSY_TIME = 1.0
 HEAD_DROWSY_TIME = 1.5
-
 LEFT_EYE = [362, 385, 387, 263, 373, 380]
 RIGHT_EYE = [33, 160, 158, 133, 153, 144]
 POSE_LANDMARKS = [1, 152, 33, 263, 61, 291]
-
 MODEL_POINTS = np.array([
     (0.0, 0.0, 0.0),
     (0.0, -63.6, -12.5),
@@ -40,35 +30,24 @@ MODEL_POINTS = np.array([
     (-28.9, -28.9, -24.1),
     (28.9, -28.9, -24.1)
 ], dtype=np.float64)
-
-
-# ---------------- PAGE SETTINGS ----------------
-
 st.set_page_config(
     page_title="DriveSafe AI",
     page_icon="🚗",
     layout="wide"
 )
-
-
-# ---------------- GUI DESIGN ----------------
-
 st.markdown("""
 <style>
 .stApp {
     background-color: #EEF0FF;
     color: #252544;
 }
-
 [data-testid="stSidebar"] {
     background-color: #E2E2FF;
 }
-
 .block-container {
     max-width: 1600px;
     padding-top: 1.5rem;
 }
-
 .hero {
     background: linear-gradient(110deg,#514BD7,#7770FF);
     padding: 22px;
@@ -76,25 +55,21 @@ st.markdown("""
     color: white;
     margin-bottom: 20px;
 }
-
 .hero h1 {
     color: white;
     font-size: 30px;
     margin: 0;
 }
-
 .hero p {
     color: #F1F0FF;
     margin-top: 5px;
 }
-
 .section-title {
     font-size: 18px;
     font-weight: 750;
     color: #39358E;
     margin-bottom: 12px;
 }
-
 div[data-testid="stMetric"] {
     background: white;
     border: 1px solid #D1D0F1;
@@ -103,7 +78,6 @@ div[data-testid="stMetric"] {
     padding: 15px;
     min-height: 100px;
 }
-
 .stButton > button {
     background: #5B55DF;
     color: white;
@@ -111,12 +85,10 @@ div[data-testid="stMetric"] {
     border: none;
     font-weight: 650;
 }
-
 .stButton > button:hover {
     background: #403AB8;
     color: white;
 }
-
 .safe-box {
     background: #B9F0D9;
     color: #155B43;
@@ -125,7 +97,6 @@ div[data-testid="stMetric"] {
     border-radius: 12px;
     font-weight: bold;
 }
-
 .warning-box {
     background: #FFF0C7;
     color: #805600;
@@ -134,7 +105,6 @@ div[data-testid="stMetric"] {
     border-radius: 12px;
     font-weight: bold;
 }
-
 .danger-box {
     background: #FFD9D9;
     color: #9D2424;
@@ -143,7 +113,6 @@ div[data-testid="stMetric"] {
     border-radius: 12px;
     font-weight: bold;
 }
-
 .info-box {
     background: #E3E9FF;
     color: #384A8A;
@@ -154,12 +123,7 @@ div[data-testid="stMetric"] {
 }
 </style>
 """, unsafe_allow_html=True)
-
-
-# ---------------- ALARM CONTROLLER ----------------
-
 class AlarmController:
-
     def __init__(self):
         self.active = threading.Event()
         self.thread = threading.Thread(
@@ -167,60 +131,39 @@ class AlarmController:
             daemon=True
         )
         self.thread.start()
-
     def alarm_loop(self):
         while True:
             self.active.wait()
-
             while self.active.is_set():
                 if winsound:
                     try:
                         winsound.Beep(1000, 350)
-
                         if self.active.is_set():
                             time.sleep(0.12)
-
                         if self.active.is_set():
                             winsound.Beep(1300, 350)
-
                     except Exception:
                         self.active.clear()
                 else:
                     time.sleep(0.7)
-
     def start(self):
         self.active.set()
-
     def stop(self):
         self.active.clear()
-
-
 @st.cache_resource
 def get_alarm():
     return AlarmController()
-
-
 alarm = get_alarm()
-
-
 def start_alarm(enabled):
     if enabled:
         alarm.start()
-
-
 def stop_alarm():
     alarm.stop()
-
-
-# ---------------- FACE DETECTOR ----------------
-
 def create_detector():
-
     if not MODEL_PATH.exists():
         raise FileNotFoundError(
             "face_landmarker.task missing in assets folder"
         )
-
     options = mp.tasks.vision.FaceLandmarkerOptions(
         base_options=mp.tasks.BaseOptions(
             model_asset_path=str(MODEL_PATH)
@@ -228,60 +171,38 @@ def create_detector():
         running_mode=mp.tasks.vision.RunningMode.VIDEO,
         num_faces=1
     )
-
     return mp.tasks.vision.FaceLandmarker.create_from_options(
         options
     )
-
-
-# ---------------- EAR CALCULATION ----------------
-
 def distance(a, b):
     return math.sqrt(
         (a.x - b.x)**2 +
         (a.y - b.y)**2
     )
-
-
 def calculate_ear(landmarks, eye):
-
     p1, p2, p3, p4, p5, p6 = [
         landmarks[i] for i in eye
     ]
-
     horizontal = distance(p1, p4)
-
     if horizontal == 0:
         return 0
-
     vertical1 = distance(p2, p6)
     vertical2 = distance(p3, p5)
-
     return (vertical1 + vertical2) / (2 * horizontal)
-
-
-# ---------------- HEAD POSE DETECTION ----------------
-
 def estimate_head_pose(landmarks, frame):
-
     height, width = frame.shape[:2]
-
     image_points = np.array([
         (landmarks[i].x * width,
          landmarks[i].y * height)
         for i in POSE_LANDMARKS
     ], dtype=np.float64)
-
     focal = width
-
     camera_matrix = np.array([
         [focal, 0, width / 2],
         [0, focal, height / 2],
         [0, 0, 1]
     ], dtype=np.float64)
-
     distortion = np.zeros((4, 1))
-
     success, rotation, translation = cv2.solvePnP(
         MODEL_POINTS,
         image_points,
@@ -295,9 +216,7 @@ def estimate_head_pose(landmarks, frame):
 
     rotation_matrix, _ = cv2.Rodrigues(rotation)
     angles = cv2.RQDecomp3x3(rotation_matrix)[0]
-
     pitch, yaw, roll = map(float, angles)
-
     if pitch > 15:
         position = "Head Down"
     elif pitch < -15:
@@ -308,12 +227,7 @@ def estimate_head_pose(landmarks, frame):
         position = "Turned Left"
     else:
         position = "Straight"
-
     return position, pitch, yaw, roll
-
-
-# ---------------- FRAME PROCESSING ----------------
-
 def process_frame(frame, detector, timestamp, overlay):
 
     rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -374,12 +288,7 @@ def process_frame(frame, detector, timestamp, overlay):
             )
 
     return frame, found, ear, pose, pitch, yaw, roll
-
-
-# ---------------- SESSION DATA ----------------
-
 def new_session():
-
     return {
         "started": time.monotonic(),
         "eye_since": None,
@@ -393,8 +302,6 @@ def new_session():
         "events": [],
         "history": []
     }
-
-
 def log_event(session, event, duration):
 
     session["events"].append({
@@ -402,10 +309,6 @@ def log_event(session, event, duration):
         "Event": event,
         "Duration": round(duration, 2)
     })
-
-
-# ---------------- UPDATE DETECTION ----------------
-
 def update_detection(
     session,
     found,
@@ -518,12 +421,7 @@ def update_detection(
 
     if len(session["history"]) > 300:
         session["history"] = session["history"][-300:]
-
     return session
-
-
-# ---------------- STATUS DISPLAY ----------------
-
 def show_status(target, status):
 
     if status == "NORMAL":
@@ -549,16 +447,10 @@ def show_status(target, status):
             '<div class="info-box">FACE NOT DETECTED</div>',
             unsafe_allow_html=True
         )
-
-
-# ---------------- DASHBOARD UPDATE ----------------
-
 def update_dashboard(ui, session, ear, pose, roll):
 
     elapsed = int(time.monotonic() - session["started"])
     minutes, seconds = divmod(elapsed, 60)
-
-    # Update existing fixed metric placeholders
     ui.session.metric(
         "Session Time",
         f"{minutes:02d}:{seconds:02d}"
@@ -595,9 +487,6 @@ def update_dashboard(ui, session, ear, pose, roll):
         min(eye_time / DROWSY_TIME, 1.0),
         text="Eye Closure Timer"
     )
-
-# ---------------- MAIN INTERFACE ----------------
-
 def build_interface():
 
     st.markdown("""
@@ -670,10 +559,6 @@ def build_interface():
             video_label = selected_path.name
 
     st.divider()
-
-    # FIXED METRIC PLACEHOLDERS
-    # These are created only once, then updated in place.
-
     m1, m2, m3, m4, m5 = st.columns(5)
 
     ui = type("UI", (), {})()
@@ -691,9 +576,6 @@ def build_interface():
     ui.risk.metric("Risk Level", "Low")
 
     st.divider()
-
-    # MONITORING AND STATISTICS
-
     video_col, stats_col = st.columns([1.65, 1])
 
     with video_col:
@@ -748,9 +630,6 @@ def build_interface():
         ui.progress = st.empty()
 
     st.divider()
-
-    # GRAPH AND ALERT HISTORY
-
     graph_col, history_col = st.columns([1.5, 1])
 
     with graph_col:
@@ -781,10 +660,6 @@ def build_interface():
         uploaded,
         ui
     )
-
-
-# ---------------- VIDEO PROCESSING ----------------
-
 def run_detection(
     source,
     overlay,
@@ -868,8 +743,6 @@ def run_detection(
                 use_container_width=True
             )
 
-            # UPDATE GRAPH IN THE SAME PLACE
-
             if session["history"]:
 
                 graph_data = pd.DataFrame(
@@ -880,9 +753,6 @@ def run_detection(
                     graph_data[["Eye Ratio", "Threshold"]],
                     height=260
                 )
-
-            # UPDATE ALERT HISTORY IN THE SAME PLACE
-
             if session["events"]:
 
                 ui.history.dataframe(
@@ -914,9 +784,6 @@ def run_detection(
 
         if detector is not None:
             detector.close()
-
-    # CSV REPORT
-
     if session["events"]:
 
         report = pd.DataFrame(session["events"])
@@ -928,14 +795,8 @@ def run_detection(
             mime="text/csv",
             use_container_width=True
         )
-
     else:
-
         ui.message.info("No drowsiness alerts detected.")
-
-
-# ---------------- START APPLICATION ----------------
-
 (
     mode,
     overlay,
@@ -944,13 +805,9 @@ def run_detection(
     uploaded,
     ui
 ) = build_interface()
-
 if ui.start:
-
     temporary_path = None
-
     try:
-
         if mode == "Upload Video":
 
             if uploaded is not None:
@@ -969,18 +826,14 @@ if ui.start:
                     alarm_enabled,
                     ui
                 )
-
             elif selected_path is not None:
-
                 run_detection(
                     str(selected_path),
                     overlay,
                     alarm_enabled,
                     ui
                 )
-
         elif mode == "Live Webcam":
-
             run_detection(
                 0,
                 overlay,
@@ -990,20 +843,13 @@ if ui.start:
             )
 
     finally:
-
         stop_alarm()
-
         if (
             temporary_path is not None
             and temporary_path.exists()
         ):
             temporary_path.unlink(missing_ok=True)
-
-
-# ---------------- FOOTER ----------------
-
 st.divider()
-
 st.markdown(
     "<center>DriveSafe AI | Driver Safety Through Computer Vision</center>",
     unsafe_allow_html=True
