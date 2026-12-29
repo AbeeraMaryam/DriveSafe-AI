@@ -14,7 +14,7 @@ except ImportError:
     winsound = None
 BASE_DIR = Path(__file__).parent
 VIDEO_DIR = BASE_DIR / "videos"
-MODEL_PATH = BASE_DIR / "assets" / "face_landmarker.task"
+MODEL_PATH = BASE_DIR / "face_landmarker.task"
 VIDEO_DIR.mkdir(exist_ok=True)
 EYE_THRESHOLD = 0.20
 DROWSY_TIME = 1.0
